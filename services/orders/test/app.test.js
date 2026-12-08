@@ -8,8 +8,10 @@ const knownProduct = { id: 1, name: 'Clavier mécanique', price: 12.5 };
 
 let fakeProducts;
 let orders;
+let lastProductsRequestId;
 
 function handleFakeProducts(req, res) {
+  lastProductsRequestId = req.headers['x-request-id'];
   res.setHeader('Content-Type', 'application/json');
   if (req.method === 'GET' && req.url === '/products/1') {
     res.end(JSON.stringify(knownProduct));
@@ -53,6 +55,7 @@ async function postOrder(server, body) {
 before(async () => {
   fakeProducts = await start(http.createServer(handleFakeProducts));
   process.env.STORAGE = 'memory';
+  process.env.LOG_LEVEL = 'error';
   process.env.PRODUCTS_URL = urlOf(fakeProducts);
   orders = await start(createApp());
 });
@@ -97,4 +100,15 @@ test('POST /orders renvoie 502 quand products ne répond pas', async () => {
   } finally {
     await stop(isolated);
   }
+});
+
+test('POST /orders transmet le X-Request-Id à products', async () => {
+  const response = await fetch(`${urlOf(orders)}/orders`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Request-Id': 'trace-42' },
+    body: JSON.stringify({ productId: 1, quantity: 1 }),
+  });
+  assert.equal(response.status, 201);
+  assert.equal(response.headers.get('x-request-id'), 'trace-42');
+  assert.equal(lastProductsRequestId, 'trace-42');
 });

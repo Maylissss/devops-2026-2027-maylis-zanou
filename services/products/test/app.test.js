@@ -21,6 +21,7 @@ function postProduct(body) {
 
 before(async () => {
   process.env.STORAGE = 'memory';
+  process.env.LOG_LEVEL = 'error';
   server = createApp().listen(0, '127.0.0.1');
   await once(server, 'listening');
   baseUrl = `http://127.0.0.1:${server.address().port}`;
@@ -68,4 +69,11 @@ test('POST /products refuse un nom vide ou un prix invalide', async () => {
     const { status } = await postProduct(body);
     assert.equal(status, 400, JSON.stringify(body));
   }
+});
+
+test('chaque réponse porte un X-Request-Id, repris de la requête quand il est fourni', async () => {
+  const generated = await fetch(`${baseUrl}/health`);
+  assert.match(generated.headers.get('x-request-id'), /^[0-9a-f]{6}$/);
+  const echoed = await fetch(`${baseUrl}/health`, { headers: { 'X-Request-Id': 'abc-123' } });
+  assert.equal(echoed.headers.get('x-request-id'), 'abc-123');
 });
