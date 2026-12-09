@@ -1,0 +1,126 @@
+stages:
+
+  - test
+
+  - build
+
+variables:
+
+  DOCKER_TLS_CERTDIR: "/certs"
+
+"test:products":
+
+  stage: test
+
+  image: node:22-alpine
+
+  cache:
+
+    key: npm-products
+
+    paths:
+
+      - services/products/node_modules
+
+  before_script:
+
+    - cd services/products
+
+    - npm ci
+
+  script:
+
+    - node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=junit.xml
+
+  artifacts:
+
+    when: always
+
+    reports:
+
+      junit: services/products/junit.xml
+
+"test:orders":
+
+  stage: test
+
+  image: node:22-alpine
+
+  cache:
+
+    key: npm-orders
+
+    paths:
+
+      - services/orders/node_modules
+
+  before_script:
+
+    - cd services/orders
+
+    - npm ci
+
+  script:
+
+    - node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=junit.xml
+
+  artifacts:
+
+    when: always
+
+    reports:
+
+      junit: services/orders/junit.xml
+
+"build:products":
+
+  stage: build
+
+  image: docker:27
+
+  services:
+
+    - docker:27-dind
+
+  before_script:
+
+    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
+
+  script:
+
+    - docker build --build-arg APP_VERSION=$CI_COMMIT_SHORT_SHA -t $CI_REGISTRY_IMAGE/products:$CI_COMMIT_SHORT_SHA -t $CI_REGISTRY_IMAGE/products:latest services/products
+
+    - docker push $CI_REGISTRY_IMAGE/products:$CI_COMMIT_SHORT_SHA
+
+    - docker push $CI_REGISTRY_IMAGE/products:latest
+
+  rules:
+
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+
+"build:orders":
+
+  stage: build
+
+  image: docker:27
+
+  services:
+
+    - docker:27-dind
+
+  before_script:
+
+    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
+
+  script:
+
+    - docker build --build-arg APP_VERSION=$CI_COMMIT_SHORT_SHA -t $CI_REGISTRY_IMAGE/orders:$CI_COMMIT_SHORT_SHA -t $CI_REGISTRY_IMAGE/orders:latest services/orders
+
+    - docker push $CI_REGISTRY_IMAGE/orders:$CI_COMMIT_SHORT_SHA
+
+    - docker push $CI_REGISTRY_IMAGE/orders:latest
+
+  rules:
+
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+ 
