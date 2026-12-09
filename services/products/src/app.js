@@ -1,5 +1,6 @@
 const os = require('node:os');
 const express = require('express');
+const { createLogger, requestLogger } = require('./logger');
 const { createMemoryStorage } = require('./storage/memory');
 const { createMysqlStorage } = require('./storage/mysql');
 
@@ -31,9 +32,9 @@ function readDatabaseConfig(env) {
   };
 }
 
-function createStorage(config, env) {
+function createStorage(config, env, log) {
   if (config.storage === 'memory') return createMemoryStorage();
-  if (config.storage === 'mysql') return createMysqlStorage(readDatabaseConfig(env));
+  if (config.storage === 'mysql') return createMysqlStorage(readDatabaseConfig(env), log);
   throw new Error(`STORAGE invalide : ${config.storage} (valeurs acceptées : memory, mysql)`);
 }
 
@@ -48,10 +49,14 @@ function isPositiveNumber(value) {
 
 function createApp() {
   const config = readConfig(process.env);
-  const products = createStorage(config, process.env);
+  const log = createLogger(SERVICE_NAME, process.env);
+  const products = createStorage(config, process.env, log);
   const app = express();
+  let healthy = null;
 
   app.locals.config = config;
+  app.locals.log = log;
+  app.use(requestLogger(log));
   app.use(express.json());
 
   app.get('/', (req, res) => {
@@ -69,21 +74,27 @@ function createApp() {
   app.get('/health', async (req, res) => {
     try {
       await products.ping();
+      if (healthy !== true) log.info('health check ok', { storage: config.storage, id: req.id });
+      healthy = true;
       res.json({ status: 'ok' });
     } catch (err) {
-      console.error(`[${SERVICE_NAME}] base injoignable : ${err.message}`);
+      if (healthy !== false) log.error('database unreachable, health degraded', { host: process.env.DB_HOST, error: err, id: req.id });
+      healthy = false;
       res.status(503).json({ status: 'degraded' });
     }
   });
 
   app.get('/products', async (req, res) => {
-    res.json(await products.list());
+    const list = await products.list();
+    log.debug('products listed', { count: list.length, id: req.id });
+    res.json(list);
   });
 
   app.get('/products/:id', async (req, res) => {
     const id = parseId(req.params.id);
     const product = id && (await products.findById(id));
     if (!product) {
+      log.warn('product not found', { product: req.params.id, id: req.id });
       return res.status(404).json({ error: 'produit introuvable' });
     }
     res.json(product);
@@ -92,12 +103,16 @@ function createApp() {
   app.post('/products', async (req, res) => {
     const { name, price } = req.body ?? {};
     if (typeof name !== 'string' || name.trim() === '') {
+      log.warn('product rejected', { reason: 'name is required', id: req.id });
       return res.status(400).json({ error: 'le champ name est obligatoire' });
     }
     if (!isPositiveNumber(price)) {
+      log.warn('product rejected', { reason: 'price must be a positive number', name, id: req.id });
       return res.status(400).json({ error: 'le champ price doit être un nombre positif' });
     }
-    res.status(201).json(await products.create({ name: name.trim(), price }));
+    const product = await products.create({ name: name.trim(), price });
+    log.info('product created', { product: product.id, name: product.name, price: product.price, id: req.id });
+    res.status(201).json(product);
   });
 
   app.use((req, res) => {
@@ -106,9 +121,11 @@ function createApp() {
 
   app.use((err, req, res, next) => {
     if (err.type === 'entity.parse.failed') {
+      log.warn('invalid JSON body', { id: req.id });
       return res.status(400).json({ error: 'corps JSON invalide' });
     }
-    console.error(`[${SERVICE_NAME}] ${err.message}`);
+    const isDatabaseError = Boolean(err.sqlState || err.errno) || /^E[A-Z]+$/.test(err.code || '');
+    log.error(isDatabaseError ? 'database error' : 'unhandled error', { error: err, code: err.code, id: req.id });
     res.status(500).json({ error: 'erreur interne' });
   });
 

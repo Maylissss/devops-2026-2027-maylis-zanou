@@ -24,12 +24,14 @@ services/
     src/app.js             configuration, routes, choix du stockage
     src/storage/memory.js  stockage en mémoire
     src/storage/mysql.js   stockage MySQL
+    src/logger.js          journalisation et identifiant de requête
     test/app.test.js       tests
   orders/                  même structure
 db/
   init/
     01-products.sql        base products_db, utilisateur products_user, table products
     02-orders.sql          base orders_db, utilisateur orders_user, table orders
+    03-monitoring.sql      utilisateur exporter, lecture seule, pour la supervision
 seance-01/
   diagnostic.sh            vérification du poste
 seance-02/
@@ -37,6 +39,8 @@ seance-02/
 seance-03/
   diagnostic.sh            vérification du poste
 seance-04/
+  diagnostic.sh            vérification du poste
+seance-05/
   diagnostic.sh            vérification du poste
 ```
 
@@ -166,6 +170,7 @@ les valeurs par défaut ci-dessous.
 | `DB_PASSWORD` | les deux | aucun | mot de passe MySQL, obligatoire si `STORAGE=mysql` |
 | `DB_NAME` | les deux | aucun | `products_db` ou `orders_db`, obligatoire si `STORAGE=mysql` |
 | `PRODUCTS_URL` | orders | `http://localhost:3001` | adresse du service products |
+| `LOG_LEVEL` | les deux | `info` | `debug`, `info`, `warn` ou `error` |
 
 Une variable se passe devant la commande :
 
@@ -182,6 +187,31 @@ STORAGE=mysql DB_HOST=localhost DB_USER=products_user DB_PASSWORD=products_pass 
 
 Si une variable `DB_` obligatoire manque, le service refuse de démarrer et nomme la
 variable absente.
+
+## Journalisation
+
+Chaque service écrit ses journaux sur la sortie standard (niveaux `INFO` et `DEBUG`) et la
+sortie d'erreur (`WARN` et `ERROR`), une ligne par événement :
+
+```
+2026-12-08T11:05:03.120Z INFO  products service started port=3001 environment=local storage=memory version=1.0.0 node=v22.11.0 logLevel=info
+2026-12-08T11:05:08.412Z INFO  orders call products GET /products/1 200 4.2ms id=3f9a1c
+2026-12-08T11:05:08.415Z INFO  orders order created order=1 product=1 quantity=2 total=99.8 id=3f9a1c
+2026-12-08T11:05:08.416Z INFO  orders POST /orders 201 9.8ms id=3f9a1c
+2026-12-08T11:07:41.002Z WARN  orders order rejected reason="product not found" productId=99 id=b71e22
+2026-12-08T11:09:12.440Z ERROR products database unreachable, health degraded host=mysql error="connect ECONNREFUSED" id=0c4d77
+```
+
+Une ligne commence par l'horodatage, le niveau, le nom du service et un message en anglais,
+suivis de paires `clé=valeur`. Chaque requête HTTP produit une ligne avec la méthode, le
+chemin, le statut et la durée : `INFO` jusqu'à 399, `WARN` pour 4xx, `ERROR` pour 5xx.
+
+`id` est l'identifiant de requête. Il est lu dans l'en-tête `X-Request-Id` quand un client le
+fournit, généré sinon, renvoyé dans la réponse, et transmis par orders à products lors de
+l'appel `GET /products/:id`. Filtrer les journaux des deux services sur une même valeur
+reconstitue le traitement complet d'une commande.
+
+`LOG_LEVEL=debug` ajoute les requêtes SQL avec leur durée et les listes renvoyées.
 
 ## Lancer les tests
 
