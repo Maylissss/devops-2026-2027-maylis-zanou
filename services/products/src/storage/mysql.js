@@ -2,7 +2,7 @@ const mysql = require('mysql2/promise');
 
 const COLUMNS = 'id, name, price';
 
-function createMysqlStorage(database) {
+function createMysqlStorage(database, log) {
   let pool;
 
   function getPool() {
@@ -13,12 +13,20 @@ function createMysqlStorage(database) {
         timezone: 'Z',
         connectTimeout: 3000,
       });
+      log.info('mysql pool created', { host: database.host, port: database.port, database: database.database, user: database.user });
     }
     return pool;
   }
 
+  async function query(sql, params = []) {
+    const startedAt = process.hrtime.bigint();
+    const [rows] = await getPool().execute(sql, params);
+    log.debug('mysql query', { sql, durationMs: (Number(process.hrtime.bigint() - startedAt) / 1e6).toFixed(1) });
+    return rows;
+  }
+
   async function findById(id) {
-    const [rows] = await getPool().execute(`SELECT ${COLUMNS} FROM products WHERE id = ?`, [id]);
+    const rows = await query(`SELECT ${COLUMNS} FROM products WHERE id = ?`, [id]);
     return rows[0] ?? null;
   }
 
@@ -28,17 +36,13 @@ function createMysqlStorage(database) {
     },
 
     async list() {
-      const [rows] = await getPool().query(`SELECT ${COLUMNS} FROM products ORDER BY id`);
-      return rows;
+      return query(`SELECT ${COLUMNS} FROM products ORDER BY id`);
     },
 
     findById,
 
     async create({ name, price }) {
-      const [result] = await getPool().execute(
-        'INSERT INTO products (name, price) VALUES (?, ?)',
-        [name, price],
-      );
+      const result = await query('INSERT INTO products (name, price) VALUES (?, ?)', [name, price]);
       return findById(result.insertId);
     },
   };
