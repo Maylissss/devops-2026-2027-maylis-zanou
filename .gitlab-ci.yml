@@ -4,6 +4,8 @@ stages:
 
   - build
 
+  - deploy
+
 variables:
 
   DOCKER_TLS_CERTDIR: "/certs"
@@ -123,4 +125,12 @@ variables:
   rules:
 
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
- 
+ deploy:
+  stage: deploy
+  image: alpine:latest
+
+  script:
+    - echo "Déploiement désactivé pour le projet étudiant"
+
+  rules:
+    - if: '$DEPLOY_ENABLED == "true"'
